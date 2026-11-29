@@ -3,7 +3,7 @@
  * Bound to the backup spreadsheet; runs under the Google account that authorizes it.
  * Supabase is always the source of truth. Never write CRM changes back through this script.
  */
-const CRM_BASE_URL = 'https://carrybee-lead-crm.vercel.app';
+const CRM_BASE_URL = 'https://carrybee-lead-crm.carrybeeleadcrm.workers.dev';
 const BACKUP_SPREADSHEET_ID = 'PASTE_BACKUP_SPREADSHEET_ID';
 const CRM_BACKUP_SECRET = 'PASTE_CRON_SECRET';
 const STAGING_PREFIX = 'CB_NEW_';

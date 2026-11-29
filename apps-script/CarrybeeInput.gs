@@ -1,5 +1,5 @@
 /** Carrybee CRM input spreadsheet. Bound to the INPUT spreadsheet, not the backup spreadsheet. */
-const CRM_BASE_URL = 'https://carrybee-lead-crm.vercel.app';
+const CRM_BASE_URL = 'https://carrybee-lead-crm.carrybeeleadcrm.workers.dev';
 const CRM_BACKUP_SECRET = 'PASTE_CRON_SECRET';
 const RAW_HEADERS = ['Phone','Source','Business ID','Business Name','Merchant Name','Email','Fb Link','Product Category','Parcel Volume','Zone','Area','Existing Courier','Call Time','Status','Reason','Channel','Next Date','Note','Points Covered'];
 const QUEUE_HEADERS = ['Call ID','Assigned To','Ready'].concat(RAW_HEADERS).concat(['CRM Lead ID','Sync Status','Error','Last Synced','Raw Key']);
@@ -70,9 +70,12 @@ function syncRequests_(callRows,careRows,organicRows) {
   const combined = {calls:{},careReports:{},organic:{},counts:{callsImported:0,careImported:0,organicImported:0,organicSkipped:0,errors:0}};
   let callIndex = 0, careIndex = 0, organicIndex = 0;
   while (callIndex < callRows.length || careIndex < careRows.length || organicIndex < organicRows.length) {
-    const calls = callRows.slice(callIndex,callIndex+100);
+    // Calls and organic leads are imported one row per Supabase RPC. Keep each
+    // at 10 so the Worker stays below Cloudflare's per-invocation subrequest cap.
+    // Care reports use a bulk query/upsert, so a larger chunk is safe.
+    const calls = callRows.slice(callIndex,callIndex+10);
     const care = careRows.slice(careIndex,careIndex+200);
-    const organic = organicRows.slice(organicIndex,organicIndex+200);
+    const organic = organicRows.slice(organicIndex,organicIndex+10);
     callIndex += calls.length; careIndex += care.length; organicIndex += organic.length;
     const response = inputRequest_('POST',{action:'sync',calls:calls,careReports:care,organicRows:organic});
     Object.assign(combined.calls,response.calls || {});
