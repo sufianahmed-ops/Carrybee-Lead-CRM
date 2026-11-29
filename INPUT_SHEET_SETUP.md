@@ -6,7 +6,7 @@ Use the dedicated **Carrybee_Input** Google Sheet. Do not install this script in
 
 1. Open **Carrybee_Input → Extensions → Apps Script**.
 2. Replace the entire old editor contents with `private/CarrybeeInput_READY_TO_PASTE.gs`. This configured file already contains the production URL and private bearer secret; keep it private.
-   - For another environment, use `apps-script/CarrybeeInput.gs` instead and replace `PASTE_CRON_SECRET` with that environment's `CRON_SECRET`.
+   - For another environment, use `apps-script/CarrybeeInput.gs` instead and replace `PASTE_CRON_SECRET` with that environment's `CRON_SECRET` from the Worker secret store. Keep it private and do not commit it.
 3. Save, then run `setupCarrybeeInput` once and approve spreadsheet and external-request permissions.
 4. Reload the spreadsheet. The **Carrybee CRM** menu provides setup, manual sync, and schedule activation.
 5. Run **Carrybee CRM → Sync now** manually and wait for completion. The first run can take several minutes because it reviews the automatic dumps and records their sync state.
@@ -61,11 +61,11 @@ The script calculates elapsed days and either remaining days or **Care Completed
 
 ## Activate only after a clean manual run
 
-Review `Input_Status` and all row-level results. Activate the five-minute trigger only when the latest status is `SUCCESS` and the results are correct:
+Review `Input_Status` and all row-level results. The checked-in script currently creates a **30-minute** trigger:
 
-**Carrybee CRM → Activate 5-minute input sync**
+**Carrybee CRM → Activate 30-minute input sync**
 
-An `ATTENTION` status means one or more rows need review. Activation replaces an older input trigger rather than creating duplicates. Re-running manual sync after activation is safe because a script lock prevents overlapping executions; an overlapping scheduled run exits without processing a duplicate batch.
+Earlier production verification recorded a five-minute trigger, so check the installed project's **Apps Script → Triggers** page before relying on an interval. Do not assume the trigger matches the latest source code. Standardize the installed script, trigger, and team instructions together. An `ATTENTION` status means one or more rows need review. Activation replaces an older input trigger rather than creating duplicates. Re-running manual sync after activation is safe because a script lock prevents overlapping executions; an overlapping scheduled run exits without processing a duplicate batch.
 
 ## Production verification completed
 

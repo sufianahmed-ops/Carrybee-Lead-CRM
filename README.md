@@ -54,7 +54,7 @@ Ongoing input uses a separate Google Sheet with `Data_Dump`, `Call_Queue`, and `
 
 ## Keyless Google backup
 
-Company policy prevents creating a service-account JSON key. The selected workflow is a Google Apps Script bound to a backup spreadsheet. It downloads a frozen server-side Supabase snapshot in 400-row pages, writes temporary tabs, and replaces the previous backup only after every page succeeds.
+Company policy prevents creating a service-account JSON key. The selected workflow is a Google Apps Script bound to a backup spreadsheet. It fetches and stores one 400-row page per Worker request, writes temporary tabs, and replaces the previous backup only after every page succeeds. This avoids exceeding Cloudflare's per-invocation subrequest limit; it is page-wise rather than a single database transaction.
 
 The schedule is **inactive until a successful manual backup**. After activation it runs in Asia/Dhaka at:
 
@@ -62,11 +62,11 @@ The schedule is **inactive until a successful manual backup**. After activation 
 - Friday: 10:00, 15:00, and 20:00;
 - the 20:00 run also creates a dated final copy.
 
-See **`APPS_SCRIPT_BACKUP.md`** for setup and recovery. The Apps Script stores only the backup spreadsheet ID and matching `CRON_SECRET` in its private script editor. No Google credential is needed in Vercel.
+See **`APPS_SCRIPT_BACKUP.md`** for setup and recovery. The Apps Script stores only the backup spreadsheet ID and matching `CRON_SECRET` in its private script editor. No Google credential is needed in the Worker or Vercel; the matching secret is configured in the production Cloudflare Worker.
 
 ## Production environment and deployment
 
-Required Vercel variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET`. `CARE_DAYS` defaults to 30 and can be managed in Team & access.
+The production Cloudflare Worker requires `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET`. If Vercel is retained as a rollback deployment, configure its matching variables there as well. `CARE_DAYS` defaults to 30 and can be managed in Team & access.
 
 Deploy runtime application files only (`app`, `components`, `lib`, `middleware.ts`, `package.json`, `tsconfig.json`, `next-env.d.ts`, and `next.config.ts`). Never deploy `.env.local`, local archives, test artifacts, or credentials. No Vercel cron is configured; Apps Script owns the external schedule.
 

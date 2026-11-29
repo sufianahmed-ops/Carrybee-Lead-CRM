@@ -1,4 +1,4 @@
-import { buildBackupSheets } from './backup';
+import { buildAppsScriptBackupManifest, buildBackupSheetPage } from './backup';
 import { createAdminClient } from './supabase/admin';
 
 export const BACKUP_PAGE_SIZE = 400;
@@ -6,32 +6,24 @@ export const BACKUP_PAGE_SIZE = 400;
 export async function beginAppsScriptBackup(triggeredBy = 'apps-script') {
   const admin = createAdminClient();
   const staleBefore = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-  const { data: stale } = await admin.from('backup_runs').select('id').eq('status', 'running').lt('started_at', staleBefore);
+  const { data: stale, error: staleError } = await admin.from('backup_runs').select('id').eq('status', 'running').lt('started_at', staleBefore);
+  if (staleError) throw staleError;
   const staleIds = (stale || []).map((run: any) => run.id);
   if (staleIds.length) {
-    await admin.from('backup_snapshot_chunks').delete().in('run_id', staleIds);
-    await admin.from('backup_runs').update({ status: 'failed', completed_at: new Date().toISOString(), message: 'Snapshot expired before completion.' }).in('id', staleIds);
+    const { error: deleteError } = await admin.from('backup_snapshot_chunks').delete().in('run_id', staleIds);
+    if (deleteError) throw deleteError;
+    const { error: expireError } = await admin.from('backup_runs').update({ status: 'failed', completed_at: new Date().toISOString(), message: 'Snapshot expired before completion.' }).in('id', staleIds);
+    if (expireError) throw expireError;
   }
   const { data: run, error } = await admin.from('backup_runs').insert({ triggered_by: triggeredBy }).select('id').single();
   if (error) throw error;
   try {
-    const sheets = await buildBackupSheets(admin);
-    const manifest = [];
-    for (const [name, values] of Object.entries(sheets)) {
-      const headers = values[0] || [];
-      const rows = values.slice(1);
-      const chunkCount = Math.max(1, Math.ceil(rows.length / BACKUP_PAGE_SIZE));
-      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
-        const chunk = rows.slice(chunkIndex * BACKUP_PAGE_SIZE, (chunkIndex + 1) * BACKUP_PAGE_SIZE)
-          .map(row => Array.from({ length: headers.length }, (_, column) => row[column] ?? ''));
-        const { error: saveError } = await admin.from('backup_snapshot_chunks').insert({
-          run_id: run.id, sheet_name: name, chunk_index: chunkIndex,
-          headers, rows: chunk, total_rows: rows.length,
-        });
-        if (saveError) throw saveError;
-      }
-      manifest.push({ name, chunks: chunkCount, totalRows: rows.length });
-    }
+    const { manifest, dashboardValues } = await buildAppsScriptBackupManifest(admin, BACKUP_PAGE_SIZE);
+    const { error: manifestError } = await admin.from('backup_snapshot_chunks').insert({
+      run_id: run.id, sheet_name: '__manifest__', chunk_index: 0,
+      headers: ['manifest'], rows: { sheets: manifest, dashboardValues }, total_rows: manifest.length,
+    });
+    if (manifestError) throw manifestError;
     return { runId: run.id, sheets: manifest };
   } catch (error: any) {
     await admin.from('backup_runs').update({ status: 'failed', completed_at: new Date().toISOString(), message: error.message || String(error) }).eq('id', run.id);
@@ -45,10 +37,29 @@ export async function readAppsScriptBackupChunk(runId: number, sheet: string, ch
   const admin = createAdminClient();
   const { data: run, error: runError } = await admin.from('backup_runs').select('status').eq('id', runId).single();
   if (runError || run?.status !== 'running') throw new Error('Snapshot is not active.');
-  const { data, error } = await admin.from('backup_snapshot_chunks')
-    .select('headers,rows,total_rows').eq('run_id', runId).eq('sheet_name', sheet).eq('chunk_index', chunkIndex).single();
-  if (error) throw error;
-  return { runId, sheet, chunkIndex, headers: data.headers, rows: data.rows, totalRows: data.total_rows };
+
+  const { data: manifestRow, error: manifestError } = await admin.from('backup_snapshot_chunks')
+    .select('rows').eq('run_id', runId).eq('sheet_name', '__manifest__').eq('chunk_index', 0).single();
+  if (manifestError) throw manifestError;
+  const snapshot = manifestRow.rows;
+  const sheetInfo = snapshot?.sheets?.find((item: any) => item.name === sheet);
+  if (!sheetInfo || chunkIndex >= sheetInfo.chunks) throw new Error('Unknown backup sheet or page.');
+
+  // A retry returns the captured page instead of reading live data again.
+  const { data: existing, error: existingError } = await admin.from('backup_snapshot_chunks')
+    .select('headers,rows,total_rows').eq('run_id', runId).eq('sheet_name', sheet).eq('chunk_index', chunkIndex).maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) return { runId, sheet, chunkIndex, headers: existing.headers, rows: existing.rows, totalRows: existing.total_rows };
+
+  const offset = chunkIndex * BACKUP_PAGE_SIZE;
+  const page = await buildBackupSheetPage(admin, sheet, offset, BACKUP_PAGE_SIZE, snapshot.dashboardValues);
+  const rows = page.map((row: any[]) => Array.from({ length: sheetInfo.headers.length }, (_, column) => row[column] ?? ''));
+  const { error: saveError } = await admin.from('backup_snapshot_chunks').insert({
+    run_id: runId, sheet_name: sheet, chunk_index: chunkIndex,
+    headers: sheetInfo.headers, rows, total_rows: sheetInfo.totalRows,
+  });
+  if (saveError) throw saveError;
+  return { runId, sheet, chunkIndex, headers: sheetInfo.headers, rows, totalRows: sheetInfo.totalRows };
 }
 
 export async function finishAppsScriptBackup(input: { runId: number; success: boolean; leads: number; logs: number; message?: string }) {
