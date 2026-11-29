@@ -47,6 +47,6 @@ npm run lint
 npm run build:vinext
 ```
 
-`npm run lint` and `npm run build:vinext` both pass. The compatibility scan had one partial item (App Router React Strict Mode is not currently wrapped by vinext); no blocking issues were reported. `npm run deploy:vinext -- --dry-run` also validates the setup without publishing.
+`npm run lint` and `npm run build:vinext` validate the source build. After deploying a change to the Apps Script backup endpoint, open the backup spreadsheet's Apps Script editor, run **Run manual backup**, and confirm `Backup_Status!A2` is `SUCCESS` before relying on the schedule. Do not use the old backup as current until that test succeeds. The compatibility scan had one partial item (App Router React Strict Mode is not currently wrapped by vinext); no blocking issues were reported. `npm run deploy:vinext -- --dry-run` also validates the setup without publishing.
 
 `npm audit` still reports one high-severity PostCSS advisory through the retained Next.js 15 dependency; the available fix requires a Next.js major upgrade, so I did not change the existing Next/Vercel runtime as part of this Cloudflare setup.

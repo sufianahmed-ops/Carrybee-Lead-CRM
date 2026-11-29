@@ -35,7 +35,7 @@ The script creates/configures:
 - `Auto_Sync_Status` for per-row automatic-feed results and change detection;
 - `Input_Status` for the latest synchronization result.
 
-Run setup and a manual sync, inspect every row-level result, and only then activate the five-minute input trigger. Do not bulk-insert the legacy dump: registrations on or before **2026-11-04** are skipped automatically.
+Run setup and a manual sync, inspect every row-level result, and only then activate the input trigger. The current checked-in script creates a **30-minute** trigger; confirm the live interval under Apps Script → Triggers because older installations may still have a five-minute trigger. Standardize the installed script, trigger, and team instructions on one interval. Do not bulk-insert the legacy dump: registrations on or before **2026-11-04** are skipped automatically.
 
 ## 3. Configure the keyless backup
 
@@ -43,16 +43,16 @@ Create a **different** spreadsheet for backups and follow **`APPS_SCRIPT_BACKUP.
 
 1. Open **Extensions → Apps Script** in the backup sheet.
 2. Paste `apps-script/CarrybeeBackup.gs` into the editor.
-3. Set the backup spreadsheet ID and the same `CRON_SECRET` configured in Vercel.
+3. Set the backup spreadsheet ID and the same `CRON_SECRET` configured in the production Cloudflare Worker. Keep the secret only in the Apps Script project settings/editor and Worker secret store.
 4. Run `setupCarrybeeBackup` once and authorize an account that can edit the sheet and create dated Drive copies.
 5. Run `testCarrybeeBackup` and verify every tab plus `Backup_Status = SUCCESS`.
 6. Only after that manual success, run `activateCarrybeeSchedule` separately.
 
-The script downloads frozen snapshots in 400-row pages and stages all tabs before replacing the previous successful backup. Transient Supabase snapshot pages are removed when a run finishes. A failed run does not activate scheduling.
+The script requests 400-row pages individually; the Worker captures and stores each page on demand to stay within Cloudflare's subrequest limit. The pages are staged before replacing the previous successful backup. This is a page-wise snapshot, not a single database-wide transaction, so avoid bulk edits during a run. Temporary snapshot pages are removed when a run finishes. A failed run does not activate scheduling.
 
 ## Required production configuration
 
-Vercel must contain `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET`. Apply all migrations through `008_automatic_self_registered_intake.sql`.
+The production Cloudflare Worker must have `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` configured in its environment/secrets. If Vercel is retained as a rollback deployment, keep its corresponding environment variables configured too, but the Apps Script integrations must use the Worker URL and match the Worker `CRON_SECRET`. Apply all migrations through `008_automatic_self_registered_intake.sql`.
 
 Migration `004_backup_scheduler.sql` enables optional database extensions only. No database or Vercel cron job is needed for the selected Apps Script approach.
 

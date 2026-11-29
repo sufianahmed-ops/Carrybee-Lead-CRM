@@ -5,6 +5,7 @@ export default defineConfig({
     name: "carrybee-lead-crm",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-19",
+    observability: { logs: { enabled: true } },
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",

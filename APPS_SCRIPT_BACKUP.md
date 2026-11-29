@@ -9,7 +9,7 @@ This script uses the authorizing Google account's permission on a dedicated back
 3. Copy all of `apps-script/CarrybeeBackup.gs` into the editor, replacing the default contents.
 4. Replace:
    - `PASTE_BACKUP_SPREADSHEET_ID` with the backup spreadsheet ID;
-   - `PASTE_CRON_SECRET` with the same secret configured as `CRON_SECRET` in Vercel.
+   - `PASTE_CRON_SECRET` with the value configured as `CRON_SECRET` in the production Cloudflare Worker. Do not paste the secret into a spreadsheet cell or commit it to Git.
 5. Save. Keep the script private because it contains the backup secret.
 6. Select `setupCarrybeeBackup` and click **Run**. Authorize using an account that can edit the spreadsheet and create Drive copies.
 7. Select `testCarrybeeBackup` and click **Run** for the first full manual backup. Authorize external requests if prompted.
@@ -31,9 +31,10 @@ Apps Script daily triggers run within Google's selected time window, not at an e
 
 ## Snapshot and failure protection
 
-- Supabase materializes a short-lived server-side snapshot and records a `backup_runs` entry, so later edits do not change rows waiting for download.
-- Apps Script downloads each sheet in 400-row pages and writes temporary `CB_NEW_…` tabs.
-- Only after every page succeeds does it replace the visible backup tabs.
+- The Worker creates a short-lived `backup_runs` entry and a small manifest (row counts and dashboard totals). It does not try to fetch and stage the entire CRM in one Worker invocation.
+- Apps Script requests each sheet in 400-row pages. The Worker fetches and stores each page on demand, so a single Worker invocation stays below the subrequest limit. A retry returns the already captured page.
+- Apps Script writes the pages into temporary `CB_NEW_…` tabs. Only after every page succeeds does it replace the visible backup tabs.
+- This is a page-wise snapshot, not one database-wide transaction: changes made while a long backup is running may appear in later pages. Avoid bulk data changes during a backup; if one happens, run another backup after the changes settle.
 - If a request or write fails, temporary tabs are removed, old tab names are restored on a best-effort basis, and the run is marked failed.
 - A script lock prevents overlapping runs. A second run reports an explicit error instead of silently skipping.
 - `Backup_Status` shows running/success/failure, finish time, lead/log counts, and the latest message.
