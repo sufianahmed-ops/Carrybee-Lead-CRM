@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { sheetsClient } from '@/lib/google';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -17,7 +16,9 @@ export async function POST() {
   const{data:actor}=await userClient.from('team_members').select('role').eq('auth_user_id',user.id).eq('active',true).single();if(!actor||!/lead|admin/i.test(actor.role))return NextResponse.json({error:'Admin access required'},{status:403});
   const admin=createAdminClient();const{data:settings}=await admin.from('app_settings').select('key,value').in('key',['ORGANIC_SHEET_ID','LEGACY_CUTOFF']);
   const sheetId=settings?.find(s=>s.key==='ORGANIC_SHEET_ID')?.value||process.env.ORGANIC_SHEET_ID;if(!sheetId)throw new Error('Organic sheet ID is not configured.');
-  const cutoff=settings?.find(s=>s.key==='LEGACY_CUTOFF')?.value||'2026-11-04';const client=sheetsClient();
+  const cutoff=settings?.find(s=>s.key==='LEGACY_CUTOFF')?.value||'2026-11-04';
+  const { sheetsClient } = await import('@/lib/google');
+  const client=sheetsClient();
   const{data:source}=await client.spreadsheets.values.get({spreadsheetId:sheetId,range:"'Dump2'",valueRenderOption:'FORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});const values=source.values||[];if(values.length<2)return NextResponse.json({added:0,skipped:0});
   const headers=values[0].map(key);const cols:Record<string,number>={};for(const[k,names]of Object.entries(aliases))cols[k]=headers.findIndex(h=>h&&names.map(key).includes(h));
   if(cols.date<0||cols.phone<0)throw new Error('Could not find the organic date or phone column.');

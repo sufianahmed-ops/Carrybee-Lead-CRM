@@ -1,5 +1,4 @@
 import { createAdminClient } from './supabase/admin';
-import { sheetsClient } from './google';
 
 async function all(admin: any, table: string, order = 'id'): Promise<any[]> {
   const out: any[] = [];
@@ -52,6 +51,9 @@ export async function runBackup(triggeredBy = 'cron') {
   if (runError) throw runError;
   try {
     const sheets = await buildBackupSheets(admin);
+    // Defer the large Google API client until the legacy server-side backup is
+    // actually invoked; normal CRM requests do not need this dependency.
+    const { sheetsClient } = await import('./google');
     const client = sheetsClient();
     const meta = await client.spreadsheets.get({ spreadsheetId, fields: 'sheets.properties.title' });
     const existing = new Set((meta.data.sheets || []).map(s => s.properties?.title));
