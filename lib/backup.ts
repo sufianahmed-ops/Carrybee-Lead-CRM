@@ -9,7 +9,15 @@ async function all(admin: any, table: string, order = 'id'): Promise<any[]> {
     if (!data || data.length < 1000) return out;
   }
 }
-const dt = (v: any) => v ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(v)).replace(',', '') : '';
+// Dhaka is UTC+6 year-round. Avoid constructing Intl.DateTimeFormat for every
+// cell in a backup page: that repeated setup pushed larger Worker page renders
+// over Cloudflare's CPU limit (1102) as the snapshot grew.
+const dt = (v: any) => {
+  if (!v) return '';
+  const timestamp = new Date(v).getTime();
+  if (!Number.isFinite(timestamp)) return '';
+  return new Date(timestamp + 6 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+};
 const d = (v: any) => v ? String(v).slice(0, 10) : '';
 
 const leadHeaders = ['Lead ID','Source','Phone','Business ID','Business Name','Merchant Name','Email','Fb Link','Product Category','Parcel Volume','Zone','Area','Existing Courier','Assigned To','Assign Date','Registration Date','Sheet Notes','Incubation Agent','Handover Booked Time','Handover Note','1st Trip Date','1st Trip CID','Onboarded Form','Pickup Miss','Last Updated','Last Updated By','Phone Clean','Funnel','Duplicate Phone','Total Calls','LQT Touches','First Contact Date','Last Call Date','Current Status','Stage','Tab','Is Final','Current Owner','CNR Count','Points Covered','Handover Accepted Date','Trip Deadline','Care End Date','Care Days Left','Next Due Date','Due State','Must Close Next Call','Next Date Default','Next Date Max','First Contact Late','SLA Breach','Trip Overdue','Handover Call Due','Handover Call State','Missing Business ID','Return Reason','Has Legacy','In Onboarding Tracker','Priority','Alert'];
