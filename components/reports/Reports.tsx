@@ -23,7 +23,7 @@ export function Reports({ isLead }: { isLead?: boolean }) {
     return (
       <div className="card" style={{ borderLeft: '4px solid var(--bad)', padding: 18 }}>
         <h3 style={{ margin: '0 0 6px' }}>🔒 Reports — Admin only</h3>
-        <p className="mute" style={{ margin: 0 }}>This export is restricted to <b>Lead / Admin</b> accounts. Ask your Team Lead for the file, or ask Admin to grant you access in <b>Team &amp; system</b>.</p>
+        <p className="mute" style={{ margin: 0 }}>This export is restricted to active <b>Admin</b> accounts. Ask an Admin to review your access in <b>Team &amp; system</b>.</p>
       </div>
     );
   }
@@ -40,6 +40,7 @@ export function Reports({ isLead }: { isLead?: boolean }) {
   const [zone, setZone] = useState('');
 
   const [count, setCount] = useState<number | null>(null);
+  const [previewFor, setPreviewFor] = useState('');
   const [rows, setRows] = useState<PreviewRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -65,19 +66,30 @@ export function Reports({ isLead }: { isLead?: boolean }) {
   const qsPreview = useMemo(() => buildQS().toString(), [dateField, from, to, status, stage, generation, owner, dueState, isFinal, source, zone]);
 
   async function doPreview() {
-    setLoading(true); setErr('');
+    setLoading(true); setErr(''); setPreviewFor(''); setCount(null);
     try {
       const r = await fetch(`/api/reports?${qsPreview}&limit=100`, { cache: 'no-store' });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'Failed');
       setCount(j.count);
       setRows(j.rows);
+      setPreviewFor(qsPreview);
     } catch (e: any) { setErr(e.message || String(e)); }
     finally { setLoading(false); }
   }
 
   async function doDownload() {
-    setLoading(true); setErr('');
+    setErr('');
+    if (activeFilters === 0) {
+      setErr('Add at least one filter before exporting. An unfiltered full-database export is disabled.');
+      return;
+    }
+    if (previewFor !== qsPreview || count === null) {
+      setErr('Preview the current filters first, then confirm the matching row count before downloading.');
+      return;
+    }
+    if (!window.confirm(`Download ${count.toLocaleString()} filtered lead records as CSV?`)) return;
+    setLoading(true);
     try {
       const r = await fetch(`/api/reports/export?${qsPreview}`, { cache: 'no-store' });
       if (!r.ok) { const j = await r.json().catch(()=>null); throw new Error(j?.error || `HTTP ${r.status}`); }
@@ -94,7 +106,7 @@ export function Reports({ isLead }: { isLead?: boolean }) {
 
   function clearAll() {
     setDateField('registration_date'); setFrom(''); setTo(''); setStatus([]); setStage([]); setGeneration([]); setOwner(''); setDueState([]); setIsFinal(''); setSource(''); setZone('');
-    setCount(null); setRows([]); setErr('');
+    setCount(null); setPreviewFor(''); setRows([]); setErr('');
   }
 
   // Load distinct options from bootstrap-like endpoint: we cheat by fetching first 1 row to infer owners? Instead fetch members/rules via supabase client quickly
@@ -122,14 +134,13 @@ export function Reports({ isLead }: { isLead?: boolean }) {
     })();
   }, []);
 
-  // auto-preview on mount
-  useEffect(() => { doPreview(); }, []);
-
   function toggle(arr: string[], v: string, setter: (x: string[])=>void) {
     setter(arr.includes(v) ? arr.filter(x=>x!==v) : [...arr, v]);
   }
 
   const activeFilters = [from,to,status.length,stage.length,generation.length,owner,dueState.length,isFinal,source,zone].filter(Boolean).length;
+  const previewReady = previewFor === qsPreview && count !== null;
+  const canExport = activeFilters > 0 && previewReady && count > 0;
 
   return (
     <div className="reports">
@@ -163,12 +174,12 @@ export function Reports({ isLead }: { isLead?: boolean }) {
       <div className="r-head">
         <div>
           <h1><FileSpreadsheet size={18} style={{ display:'inline', verticalAlign:'-3px', marginRight:6 }}/>Reports — CSV Export</h1>
-          <p>Filter by date, lead status and more → preview → download as Excel-ready CSV (UTF-8 with BOM).</p>
+          <p>Admin-only: choose at least one filter → preview the exact result count → confirm before downloading CSV. Unfiltered full exports are disabled.</p>
         </div>
         <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
           <button className="btn" onClick={clearAll}><X size={14}/>Clear</button>
           <button className="btn" onClick={doPreview} disabled={loading}><Eye size={14}/>{loading ? ' Loading…' : ' Preview'}</button>
-          <button className="btn primary" onClick={doDownload} disabled={loading}><Download size={14}/>{loading ? ' Working…' : ' Download CSV'}</button>
+          <button className="btn primary" onClick={doDownload} disabled={loading || !canExport}><Download size={14}/>{loading ? ' Working…' : ' Download CSV'}</button>
         </div>
       </div>
 
@@ -275,7 +286,7 @@ export function Reports({ isLead }: { isLead?: boolean }) {
           </div>
           <div style={{ display:'flex', gap:8 }}>
             <button className="btn" onClick={doPreview} disabled={loading}><Eye size={14}/> Preview</button>
-            <button className="btn primary" onClick={doDownload} disabled={loading || (count!==null && count===0)}><Download size={14}/> Download CSV</button>
+            <button className="btn primary" onClick={doDownload} disabled={loading || !canExport}><Download size={14}/> Download CSV</button>
           </div>
         </div>
       </div>

@@ -50,10 +50,15 @@ export async function GET(req: Request) {
 
   const admin = createAdminClient();
 
-  // admin-only: Lead/Admin per team_members
-  const { data: me } = await admin.from('team_members').select('role,is_main_admin,admin_access').eq('auth_user_id', user.id).single();
-  const isLead = !!me && (!!(me as any).is_main_admin || !!(me as any).admin_access || /lead|admin/i.test((me as any).role || ''));
-  if (!isLead) return NextResponse.json({ error: 'Admin access required — reports are admin-only' }, { status: 403 });
+  // Report preview and full export are restricted to active Admins.
+  const { data: me, error: memberError } = await admin.from('team_members')
+    .select('role,is_main_admin,admin_access')
+    .eq('auth_user_id', user.id)
+    .eq('active', true)
+    .maybeSingle();
+  if (memberError) return NextResponse.json({ error: 'Unable to verify access' }, { status: 500 });
+  const isAdmin = !!me && (!!(me as any).is_main_admin || !!(me as any).admin_access || /admin/i.test((me as any).role || ''));
+  if (!isAdmin) return NextResponse.json({ error: 'Admin access required — reports are admin-only' }, { status: 403 });
 
   // optional limit/offset for preview
   const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '100'), 1), 1000);
@@ -74,5 +79,7 @@ export async function GET(req: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // distinct values for filter dropdowns (lightweight - from rules/members but we can give snapshot distinct via separate query if needed)
-  return NextResponse.json({ ok: true, count: count ?? 0, rows: data || [], limit, offset });
+  return NextResponse.json({ ok: true, count: count ?? 0, rows: data || [], limit, offset }, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
 }

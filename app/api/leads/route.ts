@@ -172,5 +172,7 @@ export async function GET(req: Request) {
     // for now return filtered rows of this page; total count slightly over — acceptable for IO saving
   }
 
-  return NextResponse.json({ ok: true, count: count ?? rows.length, rows, page, pageSize, totalPages: Math.ceil((count ?? 0) / pageSize) });
+  return NextResponse.json({ ok: true, count: count ?? rows.length, rows, page, pageSize, totalPages: Math.ceil((count ?? 0) / pageSize) }, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
 }

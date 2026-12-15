@@ -78,47 +78,6 @@ export async function loadBootstrapMeta(supabase: SupabaseClient): Promise<Omit<
   ]);
   return { members: members as any, rules: rules as any, settings: settings as any, lists: lists as any, scripts: scripts as any };
 }
-export async function loadBootstrap(supabase: SupabaseClient): Promise<Bootstrap> {
-  const [leads, members, rules, settings, lists, scripts] = await Promise.all([
-    // Read the precomputed list snapshot instead of the full lead_details view.
-    // The view recomputes 12,002 rows on every request; doing that 13 times in a
-    // row exceeded the 8s statement timeout enforced by the connection role, so
-    // logins failed outright. lead_list_snapshot is refreshed by pg_cron every
-    // 2 minutes and pages in well under a second.
-    allRows<Lead>(() => supabase.from('lead_list_snapshot').select(LEAD_LIST_COLUMNS).order('registration_date', { ascending: false }).order('lead_id', { ascending: false })),
-    // team_members plus, per person, any one-day lending (see member_lendings):
-    // a borrowed person works the other team's stage until the Admin ends it.
-    (async () => {
-      const [people, lendings] = await Promise.all([
-        allRows<any>(() => supabase.from('team_members').select('*').order('name')),
-        allRows<any>(() => supabase.from('member_lendings').select('*').eq('active', true)),
-      ]);
-      const byMember = new Map(lendings.map((l: any) => [l.member_id, l]));
-      return people.map((m: any) => {
-        const l: any = byMember.get(m.id);
-        return l ? { ...m, lend_stage: l.work_stage, lend_cap: l.cap, lend_reason: l.reason } : m;
-      });
-    })(),
-    allRows<any>(() => supabase.from('status_rules').select('*').order('status')),
-    allRows<any>(() => supabase.from('app_settings').select('*').order('key')),
-    allRows<any>(() => supabase.from('list_values').select('*').order('sort_order')),
-    allRows<any>(() => supabase.from('call_scripts').select('*').order('point_number')),
-  ]);
-  // Request 26: pickup state is computed in its own narrow view (~12k rows) rather than added to
-  // lead_details, which every page load already recomputes. Merged onto the lead objects by id so
-  // the table, filters and alerts can read it like any other field.
-  // Joined on lead_ref (CB-xxxxx), not the UUID: LEAD_LIST_COLUMNS never selects `id`, so a merge
-  // keyed on it matched nothing and every lead silently came back without a pickup state.
-  const pickups = await allRows<any>(() => supabase.from('pickup_status')
-    .select('lead_ref,pickup_state,days_left,last_request_at').neq('pickup_state', ''));
-  const byLead = new Map(pickups.map((p: any) => [p.lead_ref, p]));
-  const merged = leads.map((l: any) => {
-    const p: any = byLead.get(l.lead_id);
-    return p ? { ...l, pickup_state: p.pickup_state, pickup_days_left: p.days_left, pickup_last_request_at: p.last_request_at } : l;
-  });
-  return { leads: merged, members: members as any, rules: rules as any, settings: settings as any, lists: lists as any, scripts: scripts as any };
-}
-
 /**
  * Re-read a single lead from the computed view so all derived columns
  * (due state, priority, alerts, care dates, touch counts) stay authoritative

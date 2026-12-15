@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { LayoutDashboard, PhoneCall, Workflow, List, Inbox, Heart, XCircle, Badge, Clock3, BookOpen, Database, Search, RefreshCw, Plus, Menu, LogOut, Users, ChevronRight, Sparkles, Settings, CheckCircle2, BarChart3, FileSpreadsheet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { loadBootstrap, loadBootstrapMeta, loadOneLead, setting } from '@/lib/data';
+import { loadBootstrapMeta, loadOneLead, setting } from '@/lib/data';
 import { Notifications } from './notifications';
 import { MissingBusinessId } from './missing-business-id';
 import { Package } from 'lucide-react';
@@ -105,24 +105,28 @@ export default function CRM() {
   }, [query, owner, source, generation, statusPick, businessId, assignFrom, assignTo, registrationFrom, registrationTo, statusFilter, viewId]);
   const me = data?.members.find(m => m.auth_user_id === userId) || null;
   const isLead = !!me && (/lead|admin/i.test(me.role) || !!me.admin_access || !!me.is_main_admin);
+  const isAdmin = !!me && (!!me.is_main_admin || !!me.admin_access || /admin/i.test(me.role || ''));
 
   const refresh = useCallback(async (showBusy = true) => {
     if (showBusy) setBusy(true);
     try {
-      // Try meta-only (Fix C) — 5 small tables, not 12k leads. Falls back to full load if it fails.
-      let fresh: Bootstrap | null = null;
-      try {
-        const meta = await loadBootstrapMeta(supabase);
-        fresh = { ...meta, leads: [] } as Bootstrap;
-        setUseServer(true);
-      } catch {
-        fresh = await loadBootstrap(supabase);
-        setUseServer(false);
-      }
-      setData(fresh); setLastSync(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); setLoadError('');
+      // Load only small reference/config tables here. Lead records are fetched
+      // separately through the authenticated, paginated API; never fall back to
+      // downloading the entire lead snapshot when metadata reads fail.
+      const meta = await loadBootstrapMeta(supabase);
+      const fresh = { ...meta, leads: [] } as Bootstrap;
+      setUseServer(true);
+      setData(fresh);
+      setLastSync(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+      setLoadError('');
       return fresh;
-    } catch (e: any) { setLoadError(e.message || String(e)); throw e; }
-    finally { if (showBusy) setBusy(false); }
+    } catch (error: any) {
+      const message = 'Could not load the CRM setup data. No full lead download was attempted. Check your connection and retry; if it continues, ask an Admin to verify your account access.';
+      setLoadError(message);
+      throw error;
+    } finally {
+      if (showBusy) setBusy(false);
+    }
   }, []);
   // Everyone else's saves land in lead_list_snapshot via pg_cron (every 2 minutes).
   // Rather than blindly reloading 12,463 rows, ask the snapshot for its newest
@@ -204,7 +208,9 @@ export default function CRM() {
       setLeadsRows(j.rows || []);
       setTotalCount(j.count || 0);
     } catch (e: any) {
-      // Fallback to client mode if server fails (DB throttled)
+      // Keep the authenticated, paginated path; do not silently switch to a
+      // whole-dataset client download during a database/throttle error.
+      setToast(`Could not load this lead page: ${e.message || 'Please retry.'}`);
     } finally { setRowsLoading(false); }
   }, [data, me, useServer, viewId, owner, source, generation, statusPick, businessId, assignFrom, assignTo, registrationFrom, registrationTo, statusFilter, query, page, pageSize]);
 
@@ -329,7 +335,7 @@ export default function CRM() {
 
     // ---- Administration (Lead / Admin only) ------------------------------
     if (isLead) {
-      output.push({ id: 'reports', title: 'Reports — CSV Export', group: 'Administration', icon: FileSpreadsheet, special: 'reports' });
+      if (isAdmin) output.push({ id: 'reports', title: 'Reports — CSV Export', group: 'Administration', icon: FileSpreadsheet, special: 'reports' });
       output.push({ id: 'command-center', title: 'Command Center', group: 'Administration', icon: BarChart3, special: 'command-center' });
       output.push({ id: 'new-lqt', title: 'New LQT assignments', group: 'Administration', icon: List, columns: COLS.all, filter: l => l.lead_generation === 'New' && l.source === 'Self Registered' && !l.current_owner && !!l.registration_date && !OLD_ASSIGNMENT_BUSINESS_IDS.has(String(l.business_id || '').trim()) });
       output.push({ id: 'sync-log', title: 'Sync health', group: 'Administration', icon: Database, special: 'sync-log' });
@@ -337,7 +343,7 @@ export default function CRM() {
       output.push({ id: 'team', title: 'Team & system', group: 'Administration', icon: Users, special: 'team' });
     }
     return output;
-  }, [data, isLead]);
+  }, [data, isLead, isAdmin]);
   const currentView = views.find(v => v.id === viewId) || views[0];
   const currentLead = (useServer ? leadsRows : data?.leads)?.find(l => l.lead_id === openId) || null;
 
@@ -453,7 +459,7 @@ export default function CRM() {
   }
   async function signOut() { await supabase.auth.signOut(); router.replace('/login'); }
 
-  if (loadError && !data) return <div className="loading"><div className="card"><b>Could not open the CRM</b><p className="error">{loadError}</p><p className="mute">Your Auth account may not be linked to a team member yet.</p><button className="btn" onClick={() => router.replace('/login')}>Back to sign in</button></div></div>;
+  if (loadError && !data) return <div className="loading"><div className="card"><b>Could not load CRM setup</b><p className="error">{loadError}</p><p className="mute">Your existing CRM data is unchanged. We avoided the large full-lead fallback.</p><button className="btn primary" onClick={() => refresh().catch(() => {})}>Retry</button><button className="btn" style={{ marginLeft: 8 }} onClick={() => router.replace('/login')}>Back to sign in</button></div></div>;
   if (!data || !me) return <div className="loading">Loading your CRM workspace... <span className="mute small">(Fix C server-paginated -- ~2s)</span></div>;
   const leads = useServer ? leadsRows : (data.leads || []);
   const countFor = (v: View) => { if (useServer && countsMap[v.id] !== undefined) return countsMap[v.id]; return v.id === 'queue' ? queueRows().length : v.filter ? leads.filter(v.filter).length : ''; };
@@ -551,7 +557,7 @@ export default function CRM() {
       <SyncHealthBanner onOpenDetails={() => go('sync-log')} />
       <OverdueEscalationBanner onOpenProfile={owner => { setOwner(owner); go('oldbook'); }} />
       {loadError && <div className="banner bad">{loadError}</div>}
-      {currentView.special === 'reports' && <Reports isLead={isLead} />}
+      {currentView.special === 'reports' && <Reports isLead={isAdmin} />}
       {currentView.special === 'dash' && <Dashboard stats={dash} loading={dashLoading} days={dashDays} onDays={setDashDays} team={dashTeam} onTeam={setDashTeam} go={go} periodFrom={dashFrom} periodTo={dashTo} onPeriodFrom={setDashFrom} onPeriodTo={setDashTo} liveToday={dashLive} onLiveToday={setDashLive} meName={me.name} myQueue={myQueue} myStats={myStats} />}
       {currentView.special === 'queue' && <Queue leads={queueRows()} open={openLead} stage={myStage} filtered={anyFilter || !!query.trim()} query={query} />}
       {currentView.special === 'flow' && <Flow data={data} go={go} useServer={useServer} countsMap={countsMap} />}

@@ -75,3 +75,9 @@ export function parseListParam(v: string | null): string[] | null {
   const arr = v.split(',').map(s => s.trim()).filter(Boolean);
   return arr.length ? arr : null;
 }
+
+/** Require a real narrowing filter before generating a full CSV export. */
+export function hasReportFilter(params: URLSearchParams): boolean {
+  return ['from','to','status','stage','tab','generation','source','owner','dueState','isFinal','leadId','businessId','zone']
+    .some(key => !!params.get(key)?.trim());
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { ALLOWED_DATE_FIELDS, EXPORT_COLUMNS, EXPORT_COL_KEYS, parseListParam, toCsvValue } from '@/lib/report-fields';
+import { ALLOWED_DATE_FIELDS, EXPORT_COLUMNS, EXPORT_COL_KEYS, hasReportFilter, parseListParam, toCsvValue } from '@/lib/report-fields';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,10 +47,18 @@ export async function GET(req: Request) {
 
   const admin = createAdminClient();
 
-  // admin-only
-  const { data: me } = await admin.from('team_members').select('role,is_main_admin,admin_access').eq('auth_user_id', user.id).single();
-  const isLead = !!me && (!!(me as any).is_main_admin || !!(me as any).admin_access || /lead|admin/i.test((me as any).role || ''));
-  if (!isLead) return NextResponse.json({ error: 'Admin access required — reports are admin-only' }, { status: 403 });
+  // Full-data export is restricted to active Admins, not team Leads.
+  const { data: me, error: memberError } = await admin.from('team_members')
+    .select('role,is_main_admin,admin_access')
+    .eq('auth_user_id', user.id)
+    .eq('active', true)
+    .maybeSingle();
+  if (memberError) return NextResponse.json({ error: 'Unable to verify access' }, { status: 500 });
+  const isAdmin = !!me && (!!(me as any).is_main_admin || !!(me as any).admin_access || /admin/i.test((me as any).role || ''));
+  if (!isAdmin) return NextResponse.json({ error: 'Admin access required — reports are admin-only' }, { status: 403 });
+  if (!hasReportFilter(url.searchParams)) {
+    return NextResponse.json({ error: 'Add at least one report filter before exporting; unfiltered full-database exports are disabled.' }, { status: 400 });
+  }
 
   const cols = EXPORT_COL_KEYS.join(',');
 
@@ -83,7 +91,7 @@ export async function GET(req: Request) {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"`,
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'private, no-store',
     },
   });
 }
