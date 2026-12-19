@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { LEAD_LIST_COLUMNS } from '@/lib/data';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -102,7 +103,7 @@ function applyViewFilter(q: any, viewId: string, sp: URLSearchParams, me: { id: 
   return q;
 }
 
-export async function GET(req: Request) {
+async function getLeads(req: Request) {
   const url = new URL(req.url);
   const sp = url.searchParams;
 
@@ -173,4 +174,8 @@ export async function GET(req: Request) {
   }
 
   return NextResponse.json({ ok: true, count: count ?? rows.length, rows, page, pageSize, totalPages: Math.ceil((count ?? 0) / pageSize) });
+}
+
+export function GET(req: Request) {
+  return observeApiRequest(req, '/api/leads', () => getLeads(req), { privateNoStore: true });
 }

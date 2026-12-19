@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function getLeadCounts() {
   const supabaseAuth = await createClient();
   const { data: { user } } = await supabaseAuth.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
@@ -43,4 +44,8 @@ export async function GET() {
   }));
   const map: Record<string, number> = Object.fromEntries(results);
   return NextResponse.json({ ok: true, counts: map });
+}
+
+export function GET(req: Request) {
+  return observeApiRequest(req, '/api/leads/counts', getLeadCounts, { privateNoStore: true });
 }

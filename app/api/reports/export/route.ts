@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { ALLOWED_DATE_FIELDS, EXPORT_COLUMNS, EXPORT_COL_KEYS, parseListParam, toCsvValue } from '@/lib/report-fields';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ function applyFilters(q: any, params: URLSearchParams) {
   return q;
 }
 
-export async function GET(req: Request) {
+async function exportReport(req: Request) {
   const url = new URL(req.url);
   const supabaseAuth = await createClient();
   const { data: { user } } = await supabaseAuth.auth.getUser();
@@ -83,7 +84,11 @@ export async function GET(req: Request) {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"`,
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'private, no-store',
     },
   });
+}
+
+export function GET(req: Request) {
+  return observeApiRequest(req, '/api/reports/export', () => exportReport(req), { privateNoStore: true });
 }
