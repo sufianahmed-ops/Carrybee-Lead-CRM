@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { ThemeButton } from '@/components/theme-button';
@@ -11,6 +11,12 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('error') === 'invite') {
+      setError('This invitation or password link could not be verified. Ask an Admin to resend the invitation, or request a fresh link with “Forgot password”.');
+    }
+  }, []);
 
   async function login(e: FormEvent) {
     e.preventDefault(); setError(''); setMessage(''); setBusy(true);
@@ -25,7 +31,9 @@ export default function LoginPage() {
     if (!email.trim()) return setError('Enter your email first, then choose “Forgot password”.');
     setBusy(true);
     const { error } = await createClient().auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${location.origin}/update-password`,
+      // Route password recovery through the server callback so PKCE codes are
+      // exchanged for session cookies before the password form loads.
+      redirectTo: `${location.origin}/auth/callback`,
     });
     setBusy(false);
     if (error) setError(error.message); else setMessage('Check your email for a secure password-reset link.');
