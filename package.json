@@ -15,6 +15,7 @@
     "preview:import": "tsx scripts/preview-migration.ts",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "backup": "tsx scripts/backup-now.ts",
+    "smoke:workers": "node scripts/smoke-workers.mjs",
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",

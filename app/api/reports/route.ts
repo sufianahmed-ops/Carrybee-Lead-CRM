@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { ALLOWED_DATE_FIELDS, EXPORT_COL_KEYS, parseListParam } from '@/lib/report-fields';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ function applyFilters(q: any, params: URLSearchParams) {
   return q;
 }
 
-export async function GET(req: Request) {
+async function getReportPreview(req: Request) {
   const url = new URL(req.url);
   const supabaseAuth = await createClient();
   const { data: { user } } = await supabaseAuth.auth.getUser();
@@ -75,4 +76,8 @@ export async function GET(req: Request) {
 
   // distinct values for filter dropdowns (lightweight - from rules/members but we can give snapshot distinct via separate query if needed)
   return NextResponse.json({ ok: true, count: count ?? 0, rows: data || [], limit, offset });
+}
+
+export function GET(req: Request) {
+  return observeApiRequest(req, '/api/reports', () => getReportPreview(req), { privateNoStore: true });
 }

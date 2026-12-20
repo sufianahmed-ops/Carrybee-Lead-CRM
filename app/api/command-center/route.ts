@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import type { CommandCenterData, DateMode, FunnelStage, StatusDist, CohortRow, LqtIncRow, ExecRow, AlertItem, TargetRow } from '@/lib/command-center-types';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ function pct(a: number, b: number) {
   return +(a * 100 / b).toFixed(1);
 }
 
-export async function GET(req: Request) {
+async function getCommandCenter(req: Request) {
   const url = new URL(req.url);
   const fromParam = url.searchParams.get('from');
   const toParam = url.searchParams.get('to');
@@ -428,4 +429,8 @@ export async function GET(req: Request) {
   };
 
   return NextResponse.json({ ok: true, data, isLead, meta: { from, to, after13nov: after13, dateMode } });
+}
+
+export function GET(req: Request) {
+  return observeApiRequest(req, '/api/command-center', () => getCommandCenter(req), { privateNoStore: true });
 }
