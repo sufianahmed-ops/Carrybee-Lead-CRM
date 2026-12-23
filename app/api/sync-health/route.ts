@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
@@ -32,7 +33,7 @@ async function fetchHealth(admin: ReturnType<typeof createAdminClient>) {
   return { health: h, status, error: null as string | null };
 }
 
-export async function GET(request: Request) {
+async function getHandler(request: Request) {
   const cronOk = cronAuthorized(request);
   let memberOk = false;
   if (!cronOk) {
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const cronOk = cronAuthorized(request);
   let isLead = false;
   if (!cronOk) {
@@ -92,4 +93,12 @@ export async function POST(request: Request) {
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: e.message || String(e) }, { status: 500 });
   }
+}
+
+export function GET(request: Request) {
+  return observeApiRequest(request, '/api/sync-health', () => getHandler(request), { privateNoStore: true });
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/sync-health', () => postHandler(request), { privateNoStore: true });
 }

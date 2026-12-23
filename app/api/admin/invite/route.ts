@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -8,7 +9,7 @@ const schema = z.object({
   email: z.string().trim().email(), team: z.enum(['LQT','Incubation','Management']),
   role: z.string().trim().min(2).max(40), employeeId: z.string().trim().max(40).optional(),
 });
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -32,4 +33,8 @@ export async function POST(request: Request) {
   } catch (error: any) {
     return NextResponse.json({ error: error.message || String(error) }, { status: 400 });
   }
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/admin/invite', () => postHandler(request), { privateNoStore: true });
 }
