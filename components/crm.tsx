@@ -123,20 +123,51 @@ export default function CRM() {
   // Rather than blindly reloading 12,463 rows, ask the snapshot for its newest
   // last_updated — a single indexed number — and only reload when it has moved.
   const lastStamp = useRef('');
+  const probeInFlight = useRef<Promise<boolean> | null>(null);
   const probe = useCallback(async () => {
-    try {
-      const { data: r, error } = await supabase
-        .from('lead_list_snapshot').select('last_updated')
-        .order('last_updated', { ascending: false }).limit(1);
-      if (error) return false;
-      const stamp = (r?.[0] as any)?.last_updated || '';
-      if (!stamp) return false;
-      if (lastStamp.current === stamp) return false;
-      const first = lastStamp.current === '';
-      lastStamp.current = stamp;
-      return !first;   // first probe just records the baseline
-    } catch { return false; }
+    // Poll, focus, and visibility events can arrive together. Share one request
+    // instead of making multiple identical Supabase reads.
+    if (probeInFlight.current) return probeInFlight.current;
+    const request = (async () => {
+      try {
+        const { data: r, error } = await supabase
+          .from('lead_list_snapshot').select('last_updated')
+          .order('last_updated', { ascending: false }).limit(1);
+        if (error) return false;
+        const stamp = (r?.[0] as any)?.last_updated || '';
+        if (!stamp) return false;
+        if (lastStamp.current === stamp) return false;
+        const first = lastStamp.current === '';
+        lastStamp.current = stamp;
+        return !first;   // first probe just records the baseline
+      } catch { return false; }
+    })();
+    probeInFlight.current = request;
+    try { return await request; }
+    finally { if (probeInFlight.current === request) probeInFlight.current = null; }
   }, [supabase]);
+
+  const workspaceReady = data !== null;
+  const autoRefreshInFlight = useRef<Promise<void> | null>(null);
+  const lastAutoRefreshCheck = useRef(0);
+  const checkSnapshotForChanges = useCallback(async () => {
+    if (!workspaceReady) return;
+    if (autoRefreshInFlight.current) return autoRefreshInFlight.current;
+    // Browsers commonly fire both `visibilitychange` and `focus` on tab return.
+    // A short cooldown collapses sequential events too, while preserving the
+    // regular 120-second freshness poll.
+    const now = Date.now();
+    if (now - lastAutoRefreshCheck.current < 2000) return;
+    lastAutoRefreshCheck.current = now;
+    const check = (async () => {
+      if (await probe()) {
+        try { await refresh(false); } catch { /* retain current data; next poll retries */ }
+      }
+    })();
+    autoRefreshInFlight.current = check;
+    try { await check; }
+    finally { if (autoRefreshInFlight.current === check) autoRefreshInFlight.current = null; }
+  }, [workspaceReady, probe, refresh]);
 
   // Rebuild the snapshot straight after a save so the next probe (within 120 s)
   // carries this change to everyone else instead of waiting for the cron tick.
@@ -235,25 +266,24 @@ export default function CRM() {
 
   // Poll the snapshot every 120 s. Reload only when it actually changed.
   useEffect(() => {
-    if (!data) return;
-    probe();
-    const t = setInterval(async () => {
-      if (document.visibilityState !== 'visible') return;
-      if (await probe()) refresh(false).catch(() => {});
+    if (!workspaceReady) return;
+    void probe(); // establish the baseline without reloading the workspace
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void checkSnapshotForChanges();
     }, 120000);
     return () => clearInterval(t);
-  }, [data !== null, probe, refresh]);
+  }, [workspaceReady, probe, checkSnapshotForChanges]);
 
-  // Coming back to a tab that was left open all morning: check immediately.
+  // Returning to the tab checks immediately. Focus and visibility events share
+  // the same in-flight check and short cooldown to avoid duplicate requests.
   useEffect(() => {
-    const onShow = async () => {
-      if (document.visibilityState !== 'visible') return;
-      if (await probe()) refresh(false).catch(() => {});
+    const onShow = () => {
+      if (document.visibilityState === 'visible') void checkSnapshotForChanges();
     };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
     return () => { document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', onShow); };
-  }, [probe, refresh]);
+  }, [checkSnapshotForChanges]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
 
   const views = useMemo<View[]>(() => {
