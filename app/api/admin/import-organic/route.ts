@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -10,7 +11,7 @@ const aliases: Record<string,string[]> = {
 };
 function normalize(raw:any){const d=String(raw??'').replace(/\D/g,'');if(d.length<10)return'';const p='0'+d.slice(-10);return /^01[3-9]\d{8}$/.test(p)?p:'';}
 function dateStr(v:any){const s=String(v??'').trim();if(!s)return'';let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);if(m)return`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;const d=new Date(s);return isNaN(d.getTime())?'':d.toISOString().slice(0,10);}
-export async function POST() {
+async function postHandler() {
  try {
   const userClient=await createClient();const{data:{user}}=await userClient.auth.getUser();if(!user)return NextResponse.json({error:'Unauthorized'},{status:401});
   const{data:actor}=await userClient.from('team_members').select('role').eq('auth_user_id',user.id).eq('active',true).single();if(!actor||!/lead|admin/i.test(actor.role))return NextResponse.json({error:'Admin access required'},{status:403});
@@ -28,4 +29,8 @@ export async function POST() {
   for(let i=0;i<add.length;i+=400){const{error}=await admin.from('leads').insert(add.slice(i,i+400));if(error)throw error;}
   return NextResponse.json({added:add.length,skipped});
  }catch(error:any){return NextResponse.json({error:error.message||String(error)},{status:400});}
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/admin/import-organic', () => postHandler(), { privateNoStore: true });
 }

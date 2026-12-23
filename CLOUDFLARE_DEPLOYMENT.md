@@ -40,6 +40,10 @@ Set the values from your existing secret manager directly in Cloudflare's Worker
 
 After the first deployment, set these secrets, then add the Worker URL (including `/auth/callback`) to the Supabase Auth redirect allowlist before testing sign-in. Do not change production DNS or disable the existing Vercel deployment until Cloudflare sign-in, lead reads/writes, and backup routes have been verified.
 
+## Temporary endpoint usage measurement
+
+To collect a short endpoint baseline, set the non-secret Worker variable `API_USAGE_LOGGING=1` in the Cloudflare dashboard, then deploy this version and review Workers logs for structured `api.usage` events. Each event records route, method, status, handler time, and response-body bytes; it never records query strings, request bodies, user identifiers, or lead contents. The byte count is the Worker response body before Cloudflare edge compression, not a direct measurement of Supabase-to-Worker transfer. Keep this enabled only for the measurement window (for example, 24 hours) and then remove/disable the variable to stop per-request logs.
+
 ## Verification and limitations
 
 ```sh

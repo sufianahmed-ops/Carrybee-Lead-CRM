@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { z } from 'zod';
 import { beginAppsScriptBackup, finishAppsScriptBackup, readAppsScriptBackupChunk } from '@/lib/apps-script-backup';
 
@@ -17,7 +18,7 @@ function authorized(request: Request) {
   return !!secret && request.headers.get('authorization') === `Bearer ${secret}`;
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   try {
     const body = await request.json();
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET(request: Request) {
+async function getHandler(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   try {
     const url = new URL(request.url);
@@ -41,4 +42,12 @@ export async function GET(request: Request) {
   } catch (error: any) {
     return NextResponse.json({ error: error.message || String(error) }, { status: 400 });
   }
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/backup/apps-script', () => postHandler(request), { privateNoStore: true });
+}
+
+export function GET(request: Request) {
+  return observeApiRequest(request, '/api/backup/apps-script', () => getHandler(request), { privateNoStore: true });
 }

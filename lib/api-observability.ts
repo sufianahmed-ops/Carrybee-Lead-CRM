@@ -9,15 +9,18 @@ function requestIdFor(request: Request): string {
   return globalThis.crypto.randomUUID();
 }
 
-function emit(level: 'warn' | 'error', record: Record<string, unknown>) {
+function emit(level: 'info' | 'warn' | 'error', record: Record<string, unknown>) {
   const line = JSON.stringify({ timestamp: new Date().toISOString(), level, ...record });
   if (level === 'error') console.error(line);
-  else console.warn(line);
+  else if (level === 'warn') console.warn(line);
+  else console.log(line);
 }
 
 /**
  * Add a safe correlation ID to API responses, log unexpected failures without
  * dumping request bodies/lead data, and flag slow handlers in Workers logs.
+ * Set API_USAGE_LOGGING=1 temporarily to emit per-route status, handler time,
+ * and response-body byte counts. The usage event contains no query/body/user data.
  */
 export async function observeApiRequest(
   request: Request,
@@ -69,5 +72,33 @@ export async function observeApiRequest(
   const headers = new Headers(response.headers);
   headers.set('X-Request-ID', requestId);
   if (options.privateNoStore) headers.set('Cache-Control', 'private, no-store');
+
+  if (process.env.API_USAGE_LOGGING === '1') {
+    if (!response.body) {
+      emit('info', {
+        event: 'api.usage', requestId, route, method: request.method,
+        status: response.status, handlerMs: durationMs, responseBytes: 0,
+      });
+      return new Response(null, { status: response.status, statusText: response.statusText, headers });
+    }
+
+    let responseBytes = 0;
+    const startedAt = Date.now();
+    const countedBody = response.body.pipeThrough(new TransformStream<Uint8Array<ArrayBufferLike>, Uint8Array<ArrayBufferLike>>({
+      transform(chunk, controller) {
+        responseBytes += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      flush() {
+        emit('info', {
+          event: 'api.usage', requestId, route, method: request.method,
+          status: response.status, handlerMs: durationMs,
+          streamMs: Date.now() - startedAt, responseBytes,
+        });
+      },
+    }));
+    return new Response(countedBody as unknown as BodyInit, { status: response.status, statusText: response.statusText, headers });
+  }
+
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

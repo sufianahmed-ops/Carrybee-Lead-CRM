@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -8,7 +9,7 @@ const schema = z.object({
   cap: z.number().int().min(1).max(500),
 });
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -24,4 +25,8 @@ export async function POST(request: Request) {
   } catch (e: any) {
     return NextResponse.json({ error: e.message || String(e) }, { status: 400 });
   }
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/admin/auto-assign', () => postHandler(request), { privateNoStore: true });
 }

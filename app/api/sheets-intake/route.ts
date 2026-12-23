@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -56,7 +57,7 @@ function authorized(request: Request) {
   return !!secret && request.headers.get('authorization') === `Bearer ${secret}`;
 }
 
-export async function GET(request: Request) {
+async function getHandler(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const admin = createAdminClient();
   const [members, rules, channels, care, cutoff] = await Promise.all([
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
   });
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const admin = createAdminClient();
   let runId: number | null = null;
@@ -187,4 +188,12 @@ export async function POST(request: Request) {
     if (runId) await admin.from('sheet_sync_runs').update({ status: 'failed', completed_at: new Date().toISOString(), error_count: 1, message: String(error.message || error).slice(0, 1500) }).eq('id', runId);
     return NextResponse.json({ error: error.message || String(error) }, { status: 400 });
   }
+}
+
+export function GET(request: Request) {
+  return observeApiRequest(request, '/api/sheets-intake', () => getHandler(request), { privateNoStore: true });
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/sheets-intake', () => postHandler(request), { privateNoStore: true });
 }

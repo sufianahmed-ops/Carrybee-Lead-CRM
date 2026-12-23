@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
@@ -10,7 +11,7 @@ function cronAuthorized(req: Request) {
   return !!secret && req.headers.get('authorization') === `Bearer ${secret}`;
 }
 
-export async function GET(request: Request) {
+async function getHandler(request: Request) {
   const cronOk = cronAuthorized(request);
   if (!cronOk) {
     try {
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const cronOk = cronAuthorized(request);
   let isLead = false;
   if (!cronOk) {
@@ -109,4 +110,12 @@ export async function POST(request: Request) {
   } catch (e:any) {
     return NextResponse.json({ ok:false, error: e.message||String(e)}, {status:500});
   }
+}
+
+export function GET(request: Request) {
+  return observeApiRequest(request, '/api/escalations', () => getHandler(request), { privateNoStore: true });
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/escalations', () => postHandler(request), { privateNoStore: true });
 }

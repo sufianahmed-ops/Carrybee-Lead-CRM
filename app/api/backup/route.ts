@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { runBackup } from '@/lib/backup';
 import { createClient } from '@/lib/supabase/server';
+import { observeApiRequest } from '@/lib/api-observability';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -20,5 +21,9 @@ async function handler(request: Request) {
   try { return NextResponse.json(await runBackup(actor)); }
   catch (error: any) { return NextResponse.json({ error: error.message || String(error) }, { status: 500 }); }
 }
-export const GET = handler;
-export const POST = handler;
+export function GET(request: Request) {
+  return observeApiRequest(request, '/api/backup', () => handler(request), { privateNoStore: true });
+}
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/backup', () => handler(request), { privateNoStore: true });
+}

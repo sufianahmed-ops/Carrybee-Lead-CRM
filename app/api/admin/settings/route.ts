@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
+import { observeApiRequest } from '@/lib/api-observability';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 
 const schema = z.object({ careDays: z.number().int().min(1).max(365) });
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -18,4 +19,8 @@ export async function POST(request: Request) {
   } catch (error: any) {
     return NextResponse.json({ error: error.message || String(error) }, { status: 400 });
   }
+}
+
+export function POST(request: Request) {
+  return observeApiRequest(request, '/api/admin/settings', () => postHandler(request), { privateNoStore: true });
 }
