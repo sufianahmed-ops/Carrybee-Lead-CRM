@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { LayoutDashboard, PhoneCall, Workflow, List, Inbox, Heart, XCircle, Badge, Clock3, BookOpen, Database, Search, RefreshCw, Plus, Menu, LogOut, Users, ChevronRight, Sparkles, Settings, CheckCircle2, BarChart3, FileSpreadsheet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { loadBootstrap, loadBootstrapMeta, loadOneLead, setting } from '@/lib/data';
+import { loadBootstrapMeta, loadOneLead, setting } from '@/lib/data';
 import { Notifications } from './notifications';
 import { MissingBusinessId } from './missing-business-id';
 import { Package } from 'lucide-react';
@@ -109,16 +109,11 @@ export default function CRM() {
   const refresh = useCallback(async (showBusy = true) => {
     if (showBusy) setBusy(true);
     try {
-      // Try meta-only (Fix C) — 5 small tables, not 12k leads. Falls back to full load if it fails.
-      let fresh: Bootstrap | null = null;
-      try {
-        const meta = await loadBootstrapMeta(supabase);
-        fresh = { ...meta, leads: [] } as Bootstrap;
-        setUseServer(true);
-      } catch {
-        fresh = await loadBootstrap(supabase);
-        setUseServer(false);
-      }
+      // Keep workspace bootstrap compact: never silently transfer the full lead snapshot
+      // when a metadata request fails. A visible retry is safer than a surprise bulk read.
+      const meta = await loadBootstrapMeta(supabase);
+      const fresh = { ...meta, leads: [] } as Bootstrap;
+      setUseServer(true);
       setData(fresh); setLastSync(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); setLoadError('');
       return fresh;
     } catch (e: any) { setLoadError(e.message || String(e)); throw e; }
@@ -453,7 +448,7 @@ export default function CRM() {
   }
   async function signOut() { await supabase.auth.signOut(); router.replace('/login'); }
 
-  if (loadError && !data) return <div className="loading"><div className="card"><b>Could not open the CRM</b><p className="error">{loadError}</p><p className="mute">Your Auth account may not be linked to a team member yet.</p><button className="btn" onClick={() => router.replace('/login')}>Back to sign in</button></div></div>;
+  if (loadError && !data) return <div className="loading"><div className="card"><b>Could not open the CRM</b><p className="error">{loadError}</p><p className="mute">Your Auth account may not be linked to a team member yet. The CRM did not fall back to downloading the full lead list; retry the lightweight workspace load.</p><div className="row" style={{ gap: 8 }}><button className="btn primary" disabled={busy} onClick={() => refresh().catch(() => {})}>{busy ? 'Retrying…' : 'Retry'}</button><button className="btn" onClick={() => router.replace('/login')}>Back to sign in</button></div></div></div>;
   if (!data || !me) return <div className="loading">Loading your CRM workspace... <span className="mute small">(Fix C server-paginated -- ~2s)</span></div>;
   const leads = useServer ? leadsRows : (data.leads || []);
   const countFor = (v: View) => { if (useServer && countsMap[v.id] !== undefined) return countsMap[v.id]; return v.id === 'queue' ? queueRows().length : v.filter ? leads.filter(v.filter).length : ''; };
